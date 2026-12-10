@@ -1,0 +1,136 @@
+:root {
+    color-scheme: light dark;
+
+    --palette-white: #fff;
+    --color-bg-canvas: light-dark(#ebedf0, #242529);
+    --color-bg-surface: light-dark(#fefefe, #2c2d32);
+    --color-bg-elevated: light-dark(var(--palette-white), #383a42);
+    --color-bg-subtle: light-dark(#f4f5f7, #333439);
+    --color-bg-hover: color-mix(in srgb, var(--color-text-primary) 4%, transparent);
+    --color-bg-pressed: light-dark(#e3e5e9, #484a52);
+    --color-bg-selected: light-dark(#edeff2, #3c3e46);
+    --color-bg-disabled: light-dark(#f2f2f3, #303136);
+    --color-bg-glass: light-dark(rgb(255 255 255 / 80%), rgb(53 56 63 / 94%));
+    --color-text-primary: light-dark(#212733, #e9eaee);
+    --color-text-secondary: light-dark(#5c6169, #bcbec7);
+    --color-text-muted: light-dark(#676a71, #a7a9b3);
+    --color-text-placeholder: var(--color-text-muted);
+    --color-text-disabled: light-dark(#9c9ea4, #80828b);
+    --color-icon: var(--color-text-primary);
+    --color-icon-muted: light-dark(#84878d, #878a94);
+    --color-border-subtle: light-dark(#e8eaee, #3b3d45);
+    --color-border-default: light-dark(#d6d9df, #50525b);
+    --color-border-control: light-dark(#9599a2, #797d87);
+    --color-action: var(--color-text-primary);
+    --color-on-action: light-dark(var(--palette-white), #202124);
+    --color-link: var(--color-text-primary);
+    --color-accent: light-dark(#3567d6, #92b4fa);
+    --color-accent-hover: light-dark(#2956ba, #a4c2ff);
+    --color-accent-pressed: light-dark(#234b9f, #82a7ed);
+    --color-on-accent: light-dark(var(--palette-white), #192334);
+    --color-info: light-dark(#2d5cb9, #9ebdff);
+    --color-dot: var(--color-accent);
+    --color-focus: var(--color-border-control);
+    --color-selection: light-dark(#dcdde0, #505155);
+    --color-on-selection: var(--color-text-primary);
+    --color-success: light-dark(#117e53, #4cd495);
+    --color-success-subtle: light-dark(#ecf8f2, #1c362b);
+    --color-warning: light-dark(#aa5b07, #f4b740);
+    --color-warning-subtle: light-dark(#fef7e6, #3a2f1a);
+    --color-danger: light-dark(#cf3043, #f6747d);
+    --color-danger-subtle: light-dark(#fef1f2, #3e2429);
+    --color-overlay: light-dark(rgb(25 26 29 / 28%), rgb(0 0 0 / 62%));
+
+    --font-family-sans: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    --font-family-mono: "Cascadia Code", Consolas, monospace;
+    --font-size-xs: .75rem;
+    --font-size-sm: .875rem;
+    --font-size-md: 1rem;
+    --font-size-lg: 1.1875rem;
+    --font-size-xl: 1.375rem;
+    --font-size-2xl: clamp(1.375rem, 2.2vw, 1.6875rem);
+    --font-size-3xl: clamp(2rem, 3vw, 2.5rem);
+    --font-weight-regular: 400;
+    --font-weight-medium: 500;
+    --font-weight-semibold: 600;
+    --line-height-tight: 1.28;
+    --line-height-normal: 1.55;
+    --line-height-relaxed: 1.8;
+
+    --space-1: .25rem;
+    --space-2: .5rem;
+    --space-3: .75rem;
+    --space-4: 1rem;
+    --space-5: 1.25rem;
+    --space-6: 1.5rem;
+    --space-8: 2rem;
+    --space-10: 2.5rem;
+    --space-12: 3rem;
+    --space-16: 4rem;
+    --radius-xs: .375rem;
+    --radius-sm: .625rem;
+    --radius-md: .875rem;
+    --radius-lg: 1.125rem;
+    --radius-xl: 1.375rem;
+    --radius-full: 9999px;
+    --border-width: 1px;
+    --focus-width: 2px;
+    --focus-offset: 2px;
+    --shadow-color-soft: light-dark(rgb(24 24 27 / 4%), rgb(0 0 0 / 14%));
+    --shadow-color-ambient: light-dark(rgb(24 24 27 / 13%), rgb(0 0 0 / 34%));
+    --shadow-sm: 0 1px 3px var(--shadow-color-soft);
+    --shadow-md: 0 6px 26px -8px var(--shadow-color-ambient);
+    --shadow-lg: 0 18px 56px -12px var(--shadow-color-ambient), 0 3px 12px var(--shadow-color-soft);
+
+    --duration-fast: 140ms;
+    --duration-normal: 200ms;
+    --ease-standard: cubic-bezier(.22, .68, .22, 1);
+    --z-dropdown: 20;
+    --z-toast: 50;
+
+    --size-icon-sm: 1rem;
+    --size-icon-md: 1.25rem;
+    --size-control-sm: 2rem;
+    --size-control-md: 2.5rem;
+    --size-touch-target: 2.75rem;
+    --size-titlebar: 2rem;
+    --layout-rail-width: 3.875rem;
+    --layout-page-gutter: clamp(.625rem, 1vw, .75rem);
+    --shell-inset: clamp(.625rem, 1.2vw, 1.125rem);
+    --panel-bg: var(--color-bg-surface);
+    --panel-border: var(--border-width) solid light-dark(#dce0e5, #303137);
+    --panel-radius: clamp(.9375rem, 1.55vw, 1.25rem);
+    --panel-padding: clamp(.9375rem, 1.75vw, 1.5rem);
+    --panel-gap: clamp(.5rem, .85vw, .8125rem);
+    --nav-item-radius: var(--radius-full);
+    --nav-item-active-bg: light-dark(#f7f7f7, #3c3e46);
+    --nav-item-active-text: light-dark(#212733, #e3e4e8);
+    --message-user-bg: light-dark(#e1e4e9, #3a3c44);
+    --message-user-text: var(--color-text-primary);
+    --message-radius: var(--radius-lg);
+    --composer-bg: var(--color-bg-elevated);
+    --composer-radius: var(--radius-xl);
+    --composer-shadow: var(--shadow-sm);
+    --button-radius: var(--radius-full);
+    --input-radius: var(--radius-sm);
+    --input-border: var(--color-border-default);
+}
+
+[data-theme="light"] {
+    color-scheme: light;
+}
+
+[data-theme="dark"] {
+    color-scheme: dark;
+}
+
+[data-theme="auto"] {
+    color-scheme: light dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :root {
+        --duration-fast: 0ms;
+        --duration-normal: 0ms;
+    }
+}

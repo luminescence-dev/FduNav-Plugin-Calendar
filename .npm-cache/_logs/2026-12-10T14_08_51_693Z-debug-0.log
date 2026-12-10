@@ -1,0 +1,21 @@
+0 verbose cli C:\Users\Narcissus\AppData\Local\Programs\nodejs\node.exe C:\Users\Narcissus\AppData\Local\Programs\nodejs\node_modules\npm\bin\npm-cli.js
+1 info using npm@11.19.0
+2 info using node@v24.20.0
+3 silly config load:file:C:\Users\Narcissus\AppData\Local\Programs\nodejs\node_modules\npm\npmrc
+4 silly config load:file:D:\1\fdunav\FduNav-Desktop\FduNav-Plugin-Calendar\.npmrc
+5 silly config load:file:C:\Users\Narcissus\.npmrc
+6 silly config load:file:C:\Users\Narcissus\AppData\Local\Programs\nodejs\etc\npmrc
+7 verbose title npm install
+8 verbose argv "install" "--package-lock-only" "--offline" "--ignore-scripts" "--no-audit" "--no-fund" "--cache" "D:\\1\\fdunav\\FduNav-Desktop\\FduNav-Plugin-Calendar/.npm-cache"
+9 verbose logfile logs-max:10 dir:D:\1\fdunav\FduNav-Desktop\FduNav-Plugin-Calendar\.npm-cache\_logs\2026-12-10T14_08_51_693Z-
+10 verbose logfile D:\1\fdunav\FduNav-Desktop\FduNav-Plugin-Calendar\.npm-cache\_logs\2026-12-10T14_08_51_693Z-debug-0.log
+11 silly logfile done cleaning log files
+12 silly packumentCache heap:4496293888 maxSize:1124073472 maxEntrySize:562036736
+13 http fetch GET https://registry.npmmirror.com/npm attempt 1 failed with ENOTFOUND
+14 silly idealTree buildDeps
+15 verbose cwd D:\1\fdunav\FduNav-Desktop\FduNav-Plugin-Calendar
+16 verbose os Windows_NT 10.0.26300
+17 verbose node v24.20.0
+18 verbose npm  v11.19.0
+19 verbose exit 0
+20 info ok
