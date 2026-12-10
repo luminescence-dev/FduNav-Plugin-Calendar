@@ -18,6 +18,7 @@ export interface DesktopCalendarAppearance {
 export interface DesktopCalendarSettings {
     visible: boolean
     locked: boolean
+    alwaysOnTop: boolean
     bounds: DesktopCalendarBounds | null
     appearance: DesktopCalendarAppearance
 }
@@ -39,6 +40,7 @@ export interface DesktopCalendarAPI {
     show(): Promise<Result<DesktopCalendarSettings>>
     hide(): Promise<Result<DesktopCalendarSettings>>
     setLocked(locked: boolean): Promise<Result<DesktopCalendarSettings>>
+    setAlwaysOnTop(enabled: boolean): Promise<Result<DesktopCalendarSettings>>
     setAppearance(appearance: DesktopCalendarAppearance): Promise<Result<DesktopCalendarSettings>>
     snapshot(): Promise<Result<DesktopCalendarSnapshot>>
     saveTodo(accountKey: string, input: TodoInput): Promise<Result<Todo>>
@@ -55,7 +57,7 @@ export interface DesktopCalendarAPI {
 export const defaultDesktopCalendarAppearance = (): DesktopCalendarAppearance => ({backgroundColor: null, opacity: 85})
 
 export const defaultDesktopCalendarSettings = (): DesktopCalendarSettings => ({
-    visible: false, locked: false, bounds: null, appearance: defaultDesktopCalendarAppearance()
+    visible: false, locked: false, alwaysOnTop: false, bounds: null, appearance: defaultDesktopCalendarAppearance()
 })
 
 export function validateDesktopCalendarAppearance(value: unknown): Result<DesktopCalendarAppearance> {
@@ -79,6 +81,7 @@ export function normalizeDesktopCalendarSettings(value: unknown): DesktopCalenda
     return {
         visible: data.visible === true,
         locked: data.locked === true,
+        alwaysOnTop: data.alwaysOnTop === true,
         bounds: bounds && [bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isSafeInteger) &&
             bounds.width >= 480 && bounds.height >= 360 && bounds.width <= 8192 && bounds.height <= 8192
             ? {x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height} : null,

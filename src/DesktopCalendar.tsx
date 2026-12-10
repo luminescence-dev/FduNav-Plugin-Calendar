@@ -13,6 +13,23 @@ import {applyTheme} from './ui/theme'
 import './desktop-calendar.css'
 
 const todoMime = 'application/x-fdunav-todo'
+
+// 宿主或插件桥可能在重载后不再应答，任何请求都必须有可见的结局，不能让按钮静默失效。
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(message)), ms)
+        promise.then(
+            value => {
+                clearTimeout(timer)
+                resolve(value)
+            },
+            error => {
+                clearTimeout(timer)
+                reject(error)
+            }
+        )
+    })
+}
 const appearanceColors = [
     {name: '雾白', color: '#f8faff'},
     {name: '墨灰', color: '#1c1f27'},
@@ -109,9 +126,12 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
     const [dragging, setDragging] = useState(false)
     const [assigning, setAssigning] = useState<string | null>(null)
     const [appearanceDraft, setAppearanceDraft] = useState<DesktopCalendarAppearance | null>(null)
+    const [topmost, setTopmost] = useState<boolean | null>(null)
+    const [appearanceNotice, setAppearanceNotice] = useState<{tone: 'success' | 'error'; text: string} | null>(null)
     const pending = useRef(false)
     const revision = useRef(0)
     const mounted = useRef(true)
+    const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
     const accountKey = snapshot?.accountKey
     const locked = snapshot?.settings.locked ?? false
     const canEdit = !!accountKey && !locked && !!snapshot?.settings.visible && !busy
@@ -140,6 +160,7 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
         return () => {
             mounted.current = false
             revision.current++
+            clearTimeout(noticeTimer.current)
             unsubscribe()
             window.clearInterval(timer)
         }
@@ -158,18 +179,24 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
     }, [accountKey, locked])
 
     useEffect(() => {
-        if (locked || !snapshot?.settings.visible) setAppearanceDraft(null)
+        if (locked || !snapshot?.settings.visible) {
+            setAppearanceDraft(null)
+            setTopmost(null)
+        }
     }, [locked, snapshot?.settings.visible])
 
     useEffect(() => setConfirmEventRemove(false), [eventDraft?.id])
 
     async function run<T>(action: () => Promise<Result<T>>, success?: (value: T) => void) {
-        if (pending.current) return
+        if (pending.current) {
+            setError('上一次操作仍在处理，请稍候再试。')
+            return
+        }
         pending.current = true
         setBusy(true)
         setError('')
         try {
-            const result = await action()
+            const result = await withTimeout(action(), 20_000, '操作超时：宿主没有响应，请重新打开桌面日历。')
             if (!mounted.current) return
             if (result.ok) {
                 success?.(result.data)
@@ -177,6 +204,82 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
             } else setError(result.error)
         } catch (cause) {
             if (mounted.current) setError(cause instanceof Error ? cause.message : '操作失败，请重试。')
+        } finally {
+            pending.current = false
+            if (mounted.current) setBusy(false)
+        }
+    }
+
+    async function saveAppearance(draft: DesktopCalendarAppearance) {
+        if (pending.current) {
+            setAppearanceNotice({tone: 'error', text: '上一次操作仍在处理，请稍候再试。'})
+            return
+        }
+        pending.current = true
+        setBusy(true)
+        setError('')
+        const previous = snapshot?.settings.appearance
+        // 先落到界面再落盘：即使持久化失败，用户也能立刻看到所选外观。
+        setSnapshot(current => current && {...current, settings: {...current.settings, appearance: draft}})
+        setAppearanceNotice({tone: 'success', text: '正在保存…'})
+        let settled = false
+        const watchdog = setTimeout(() => {
+            if (settled || !mounted.current) return
+            settled = true
+            pending.current = false
+            setBusy(false)
+            if (previous) setSnapshot(current => current && {...current, settings: {...current.settings, appearance: previous}})
+            setAppearanceNotice({tone: 'error', text: '保存超时：宿主没有响应，请重新打开桌面日历后再试。'})
+        }, 12_000)
+        try {
+            const result = await api.setAppearance(draft)
+            if (!mounted.current || settled) return
+            settled = true
+            if (result.ok) {
+                setSnapshot(current => current && {...current, settings: result.data})
+                setAppearanceNotice({tone: 'success', text: '已保存'})
+                clearTimeout(noticeTimer.current)
+                noticeTimer.current = setTimeout(() => {
+                    if (mounted.current) {
+                        setAppearanceDraft(null)
+                        setTopmost(null)
+                    }
+                }, 1200)
+                await refresh()
+            } else {
+                if (previous) setSnapshot(current => current && {...current, settings: {...current.settings, appearance: previous}})
+                setAppearanceNotice({tone: 'error', text: result.error})
+            }
+        } catch (cause) {
+            if (mounted.current && !settled) {
+                settled = true
+                if (previous) setSnapshot(current => current && {...current, settings: {...current.settings, appearance: previous}})
+                setAppearanceNotice({
+                    tone: 'error', text: cause instanceof Error ? cause.message : '保存失败，请重试。'
+                })
+            }
+        } finally {
+            clearTimeout(watchdog)
+            pending.current = false
+            if (mounted.current) setBusy(false)
+        }
+    }
+
+    async function applyAlwaysOnTop(enabled: boolean) {
+        if (pending.current) return
+        pending.current = true
+        setBusy(true)
+        setAppearanceNotice(null)
+        try {
+            const result = await withTimeout(api.setAlwaysOnTop(enabled), 12_000, '设置超时：宿主没有响应。')
+            if (!mounted.current) return
+            if (result.ok) {
+                setSnapshot(current => current && {...current, settings: result.data})
+                setTopmost(enabled)
+                setAppearanceNotice({tone: 'success', text: enabled ? '已置顶' : '已取消置顶'})
+            } else setAppearanceNotice({tone: 'error', text: result.error})
+        } catch (cause) {
+            if (mounted.current) setAppearanceNotice({tone: 'error', text: cause instanceof Error ? cause.message : '设置失败。'})
         } finally {
             pending.current = false
             if (mounted.current) setBusy(false)
@@ -248,8 +351,7 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
         if (assigning) assign(assigning, day)
     }
 
-    function addTodo(event: FormEvent) {
-        event.preventDefault()
+    function addTodo() {
         if (!canEdit || !accountKey || !quickTitle.trim()) return
         void run(() => api.saveTodo(accountKey, {
             title: quickTitle.trim(), notes: '', dueDate: '', dueTime: '23:59',
@@ -283,10 +385,16 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
         <header className="desktop-calendar-header">
             <div className="desktop-calendar-brand">
                 {!locked && <button type="button" className="desktop-calendar-icon desktop-calendar-appearance-trigger"
-                    title="外观设置" aria-label="外观设置" aria-expanded={!!appearanceDraft}
-                    disabled={!snapshot || busy} onClick={() => {
+                    title="设置" aria-label="设置" aria-expanded={!!appearanceDraft}
+                    disabled={!snapshot} onClick={() => {
                         setError('')
+                        setAppearanceNotice(null)
+                        clearTimeout(noticeTimer.current)
+                        // 打开面板即重置卡死的忙碌状态，避免上一次悬挂的请求让保存永远无效。
+                        pending.current = false
+                        setBusy(false)
                         setAppearanceDraft(current => current ? null : {...snapshot!.settings.appearance})
+                        setTopmost(current => current === null ? snapshot!.settings.alwaysOnTop : null)
                     }}><Icon name="settings"/></button>}
                 <Icon name="calendar"/><strong>FduNav</strong><span>桌面日历</span>
             </div>
@@ -302,16 +410,10 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
                 </>}
             </div>
         </header>
-        {!locked && appearanceDraft && <form className="desktop-calendar-appearance-panel" aria-label="桌面日历外观设置"
-            onKeyDown={event => {if (event.key === 'Escape' && !busy) setAppearanceDraft(null)}}
-            onSubmit={event => {
-                event.preventDefault()
-                void run(() => api.setAppearance(appearanceDraft), settings => {
-                    setSnapshot(current => current && {...current, settings})
-                    setAppearanceDraft(null)
-                })
-            }}>
-            <strong>外观设置</strong>
+        {!locked && appearanceDraft && <div className="desktop-calendar-appearance-panel" role="dialog"
+            aria-label="桌面日历设置"
+            onKeyDown={event => {if (event.key === 'Escape' && !busy) {setAppearanceDraft(null); setTopmost(null)}}}>
+            <strong>设置</strong>
             <div className="desktop-calendar-appearance-label">
                 <span>底色</span>
                 <button type="button" className="desktop-calendar-button" disabled={busy}
@@ -339,14 +441,26 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
                 disabled={busy} value={100 - appearanceDraft.opacity}
                 onChange={event => setAppearanceDraft({...appearanceDraft, opacity: 100 - Number(event.target.value)})}/>
             <div className="desktop-calendar-transparency-labels"><span>不透明</span><span>全透明</span></div>
+            {topmost !== null && <div className="desktop-calendar-panel-section">
+                <span className="desktop-calendar-panel-heading">窗口</span>
+                <label className="desktop-calendar-panel-toggle">
+                    <input type="checkbox" checked={topmost} disabled={busy}
+                        onChange={event => void applyAlwaysOnTop(event.target.checked)}/>
+                    <span>始终置顶</span>
+                </label>
+                <span className="desktop-calendar-panel-hint">拖动标题栏移动窗口，拖动窗口边缘调整大小，位置与尺寸会自动保存。</span>
+            </div>}
+            {appearanceNotice && <p className={`desktop-calendar-appearance-notice is-${appearanceNotice.tone}`}
+                role={appearanceNotice.tone === 'error' ? 'alert' : 'status'}>{appearanceNotice.text}</p>}
             <div className="desktop-calendar-appearance-actions">
                 <button type="button" className="desktop-calendar-button" disabled={busy}
                     onClick={() => setAppearanceDraft(defaultDesktopCalendarAppearance())}>恢复默认</button>
                 <button type="button" className="desktop-calendar-button" disabled={busy}
-                    onClick={() => {setAppearanceDraft(null); setError('')}}>取消</button>
-                <button type="submit" className="primary-button" disabled={busy}>保存</button>
+                    onClick={() => {setAppearanceDraft(null); setTopmost(null); setError('')}}>取消</button>
+                <button type="button" className="primary-button"
+                    onClick={() => void saveAppearance(appearanceDraft)}>保存</button>
             </div>
-        </form>}
+        </div>}
         <div className="desktop-calendar-layout">
             <aside className="desktop-calendar-todos">
                 <div className="desktop-calendar-sidebar-heading">
@@ -355,12 +469,13 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
                         aria-label="显示已完成待办" aria-pressed={completedVisible}
                         onClick={() => setCompletedVisible(value => !value)}><Icon name={completedVisible ? 'eye' : 'eye-off'}/></button>}
                 </div>
-                {!locked && <form className="desktop-calendar-quick" onSubmit={addTodo}>
+                {!locked && <div className="desktop-calendar-quick">
                     <input placeholder="添加待办事项…" aria-label="新增待办名称" value={quickTitle} maxLength={200}
-                        disabled={!canEdit} onChange={event => setQuickTitle(event.target.value)}/>
-                    <button type="submit" className="desktop-calendar-icon" title="添加待办" aria-label="添加待办"
-                        disabled={!canEdit || !quickTitle.trim()}><Icon name="plus"/></button>
-                </form>}
+                        disabled={!canEdit} onChange={event => setQuickTitle(event.target.value)}
+                        onKeyDown={event => {if (event.key === 'Enter') addTodo()}}/>
+                    <button type="button" className="desktop-calendar-icon" title="添加待办" aria-label="添加待办"
+                        disabled={!canEdit || !quickTitle.trim()} onClick={() => addTodo()}><Icon name="plus"/></button>
+                </div>}
                 <div className="desktop-calendar-task-list">
                     {!accountKey && <p className="desktop-calendar-muted">{snapshot ? '请先在 FduNav 主窗口登录。' : '正在读取待办…'}</p>}
                     {!!accountKey && !visibleTodos.length && <p className="desktop-calendar-muted">暂无待办</p>}
@@ -449,10 +564,7 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
                 void run(() => api.removeTodo(accountKey, todoDraft.id!), () => setTodoDraft(null))
             } : undefined}/>}
         {!locked && eventDraft && accountKey && <Modal title={eventDraft.id ? '编辑日程' : '新建日程'} busy={busy} onClose={() => setEventDraft(null)}>
-            <form className="calendar-event-form" onSubmit={event => {
-                event.preventDefault()
-                void run(() => api.saveEvent(accountKey, eventDraft), () => setEventDraft(null))
-            }}>
+            <div className="calendar-event-form">
                 <EventFields draft={eventDraft} change={setEventDraft} disabled={busy}/>
                 {errorMessage}
                 <div className="calendar-dialog-actions">
@@ -462,17 +574,13 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
                             else setConfirmEventRemove(true)
                         }}>{confirmEventRemove ? '确认删除' : '删除'}</button>}
                     <button type="button" className="secondary-button" disabled={busy} onClick={() => setEventDraft(null)}>取消</button>
-                    <button type="submit" className="primary-button" disabled={busy}>保存</button>
+                    <button type="button" className="primary-button" disabled={busy}
+                        onClick={() => void run(() => api.saveEvent(accountKey, eventDraft), () => setEventDraft(null))}>保存</button>
                 </div>
-            </form>
+            </div>
         </Modal>}
         {!locked && assistantOpen && accountKey && <Modal title="AI 日程整理" busy={busy} onClose={() => setAssistantOpen(false)}>
-            <form className="calendar-event-form" onSubmit={event => {
-                event.preventDefault()
-                if (!assistantText.trim()) return
-                void run(() => api.summarize(accountKey, assistantText, preferredDate),
-                    events => setDrafts(events.map(event => ({event, selected: true}))))
-            }}>
+            <div className="calendar-event-form">
                 <p className="desktop-calendar-muted">粘贴通知、聊天记录或计划。文本将发送给已配置的模型，日程在确认后添加。</p>
                 <label>待整理文本<textarea rows={5} required maxLength={12000} value={assistantText} disabled={busy}
                     placeholder="例如：下周一下午 2 点组会，周三交课程报告…" onChange={event => {
@@ -480,10 +588,15 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
                     }}/></label>
                 <label>未注明日期的事项安排至<input type="date" value={preferredDate} min="1900-01-01" max="2100-12-31" required
                     disabled={busy} onChange={event => {setPreferredDate(event.target.value); setDrafts([])}}/></label>
-                <button type="submit" className="secondary-button" disabled={busy || !assistantText.trim()}>
+                <button type="button" className="secondary-button" disabled={busy || !assistantText.trim()}
+                    onClick={() => {
+                        if (!assistantText.trim()) return
+                        void run(() => api.summarize(accountKey, assistantText, preferredDate),
+                            events => setDrafts(events.map(event => ({event, selected: true}))))
+                    }}>
                     {busy ? '正在处理…' : '提取日程'}
                 </button>
-            </form>
+            </div>
             {drafts.length > 0 && <div className="desktop-calendar-drafts">
                 <strong>确认日程草稿（{drafts.filter(draft => draft.selected).length}/{drafts.length}）</strong>
                 {drafts.map((draft, index) => <div className="desktop-calendar-draft" key={index}>

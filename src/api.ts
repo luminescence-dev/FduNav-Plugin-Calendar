@@ -1,8 +1,8 @@
 import type {PluginClient} from '../vendor/plugin-sdk'
 import type {Result, AccountState} from '../vendor/shared/accounts'
 import {calendarDate, localToday} from '../vendor/shared/calendar'
-import {calendarDrafts, defaultDesktopCalendarAppearance, type DesktopCalendarAPI, type DesktopCalendarSettings,
-    validateDesktopCalendarAppearance} from './types'
+import {calendarDrafts, defaultDesktopCalendarAppearance, type DesktopCalendarAPI, type DesktopCalendarAppearance,
+    type DesktopCalendarSettings, validateDesktopCalendarAppearance} from './types'
 
 const widgetId = 'calendar'
 const accountKey = (account: AccountState) => account.status === 'signed-in' && account.username
@@ -25,17 +25,46 @@ export function createCalendarAPI(client: PluginClient): DesktopCalendarAPI {
     async function settings(): Promise<DesktopCalendarSettings> {
         const [state, raw] = await Promise.all([client.widgets.getState(widgetId), client.storage.get('appearance')])
         const appearance = validateDesktopCalendarAppearance(raw)
-        return {visible: state.visible, locked: state.locked, bounds: state.bounds,
+        return {visible: state.visible, locked: state.locked, alwaysOnTop: state.alwaysOnTop, bounds: state.bounds,
             appearance: appearance.ok ? appearance.data : defaultDesktopCalendarAppearance()}
     }
     async function check(key: string) {
         const state = await client.widgets.getState(widgetId)
-        if (!state.visible || state.locked) throw new Error('桌面日历已锁定或隐藏。')
+        if (state.locked) throw new Error('桌面日历已锁定，请先从托盘解锁。')
         if (accountKey(unwrap(await client.call('accounts.getState'))) !== key)
             throw new Error('登录账号已变化，请刷新桌面日历。')
     }
+    // 宿主按自己记录的可见状态决定是否放行写操作；组件窗口可见但宿主仍记为隐藏时，
+    // 写请求会被拒绝。同步一次可见状态后重试，避免外观或待办静默丢失。
+    async function resyncVisible() {
+        try {
+            await client.widgets.show(widgetId)
+        } catch {
+            // 宿主已显示该组件时再次显示可能直接返回，失败不影响后续判断。
+        }
+    }
+    async function writeAppearance(appearance: DesktopCalendarAppearance): Promise<DesktopCalendarAppearance> {
+        const value = unwrap(validateDesktopCalendarAppearance(appearance))
+        try {
+            await client.storage.set('appearance', value)
+        } catch (error) {
+            await resyncVisible()
+            try {
+                await client.storage.set('appearance', value)
+            } catch {
+                throw new Error(`外观未能写入插件存储：${error instanceof Error ? error.message : '未知原因'}`)
+            }
+        }
+        const saved = validateDesktopCalendarAppearance(await client.storage.get('appearance'))
+        if (!saved.ok || saved.data.opacity !== value.opacity || saved.data.backgroundColor !== value.backgroundColor)
+            throw new Error('外观已提交但未能读回，插件存储可能不可用。')
+        return value
+    }
     const edit = <T>(key: string, action: () => Promise<Result<T>>) => result(async () => {
         await check(key)
+        const first = await action()
+        if (first.ok) return first.data
+        await resyncVisible()
         return unwrap(await action())
     })
     return {
@@ -44,10 +73,16 @@ export function createCalendarAPI(client: PluginClient): DesktopCalendarAPI {
         show: () => result(async () => {await client.widgets.show(widgetId); return settings()}),
         hide: () => result(async () => {await client.widgets.hide(widgetId); return settings()}),
         setLocked: locked => result(async () => {await client.widgets.setLocked(widgetId, locked); return settings()}),
+        setAlwaysOnTop: enabled => result(async () => {
+            const state = await client.widgets.getState(widgetId)
+            if (state.locked) throw new Error('桌面日历已锁定，请先从托盘解锁。')
+            await client.widgets.setAlwaysOnTop(widgetId, enabled)
+            return settings()
+        }),
         setAppearance: appearance => result(async () => {
             const state = await client.widgets.getState(widgetId)
-            if (state.locked || !state.visible) throw new Error('桌面日历已锁定。')
-            await client.storage.set('appearance', unwrap(validateDesktopCalendarAppearance(appearance)))
+            if (state.locked) throw new Error('桌面日历已锁定，请先从托盘解锁。')
+            await writeAppearance(appearance)
             return settings()
         }),
         snapshot: () => result(async () => {

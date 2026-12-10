@@ -36,10 +36,7 @@ export function TodoDialog({draft, busy, error, onChange, onSave, onClose, onRem
             <button type="button" className="icon-button" aria-label="关闭待办" disabled={busy}
                     onClick={onClose}><Icon name="close"/></button>
         </div>
-        <form className="calendar-event-form" onSubmit={event => {
-            event.preventDefault();
-            onSave()
-        }}>
+        <div className="calendar-event-form">
             <label>名称<input ref={title} autoFocus value={draft.title} required maxLength={200} disabled={busy}
                               onChange={event => onChange({...draft, title: event.target.value})}/></label>
             <label>截止日期<input type="date" min="1900-01-01" max="2100-12-31" value={draft.dueDate}
@@ -64,8 +61,9 @@ export function TodoDialog({draft, busy, error, onChange, onSave, onClose, onRem
                     onClick={() => confirmRemove ? onRemove() : setConfirmRemove(true)}>
                     {confirmRemove ? '确认删除' : '删除'}</button>}
                 <button type="button" className="secondary-button" disabled={busy} onClick={onClose}>取消</button>
-                <button type="submit" className="primary-button" disabled={busy}>{busy ? '正在保存…' : '保存'}</button>
+                <button type="button" className="primary-button" disabled={busy}
+                        onClick={onSave}>{busy ? '正在保存…' : '保存'}</button>
             </div>
-        </form>
+        </div>
     </dialog>
 }
