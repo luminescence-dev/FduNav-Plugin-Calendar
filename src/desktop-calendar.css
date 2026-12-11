@@ -66,6 +66,43 @@
     -webkit-app-region: no-drag;
 }
 
+.desktop-calendar-header-side {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+
+.desktop-calendar-weather {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--color-text-secondary);
+    white-space: nowrap;
+}
+
+.desktop-calendar-weather strong {
+    font-weight: 600;
+    color: var(--color-text-primary);
+}
+
+.desktop-calendar-weather-warning {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--color-warning);
+}
+
+.desktop-calendar-select {
+    padding: 6px 8px;
+    border: 1px solid var(--desktop-divider);
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+}
+
 .desktop-calendar-appearance-trigger {
     -webkit-app-region: no-drag;
 }

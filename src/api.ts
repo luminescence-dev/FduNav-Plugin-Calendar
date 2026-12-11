@@ -2,7 +2,7 @@ import type {PluginClient} from '../vendor/plugin-sdk'
 import type {Result, AccountState} from '../vendor/shared/accounts'
 import {calendarDate, localToday} from '../vendor/shared/calendar'
 import {calendarDrafts, defaultDesktopCalendarAppearance, type DesktopCalendarAPI, type DesktopCalendarAppearance,
-    type DesktopCalendarSettings, validateDesktopCalendarAppearance} from './types'
+    type DesktopCalendarSettings, readWeather, validateDesktopCalendarAppearance} from './types'
 
 const widgetId = 'calendar'
 const accountKey = (account: AccountState) => account.status === 'signed-in' && account.username
@@ -88,16 +88,18 @@ export function createCalendarAPI(client: PluginClient): DesktopCalendarAPI {
         snapshot: () => result(async () => {
             const account = unwrap(await client.call('accounts.getState'))
             const key = accountKey(account)
-            const [widget, theme, notifications, llmEnabled, todos, events] = await Promise.all([
+            const [widget, theme, notifications, llmEnabled, todos, events, forecast] = await Promise.all([
                 settings(), client.call('accounts.getTheme'), client.call('notificationSettings.get'), client.llm.status(),
                 key ? client.call('todos.list') : Promise.resolve({ok: true as const, data: []}),
-                key ? client.call('calendar.list') : Promise.resolve({ok: true as const, data: []})
+                key ? client.call('calendar.list') : Promise.resolve({ok: true as const, data: []}),
+                client.call('weather.forecast')
             ])
             if (accountKey(unwrap(await client.call('accounts.getState'))) !== key) throw new Error('账号已变化，请刷新。')
             const reminders = unwrap(notifications)
             return {settings: widget, accountKey: key, theme: unwrap(theme) ?? 'auto', llmEnabled,
                 todos: unwrap(todos), events: unwrap(events), todoReminder: reminders.todoDefaultReminder,
-                calendarReminder: reminders.calendarDefaultReminder}
+                calendarReminder: reminders.calendarDefaultReminder,
+                weather: readWeather(forecast.ok ? forecast.data : null, widget.appearance.weatherCampus)}
         }),
         saveTodo: (key, input) => edit(key, () => client.call('todos.save', input)),
         assignTodo: (key, id, date) => edit(key, async () => {

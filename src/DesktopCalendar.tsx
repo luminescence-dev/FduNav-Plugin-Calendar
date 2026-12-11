@@ -3,7 +3,8 @@ import {
     calendarDate, type CalendarEvent, type CalendarEventInput, calendarOccurrences, calendarWeekdays,
     localToday, lunarDate, monthDates, shiftCalendarDate, timeLabel
 } from '../vendor/shared/calendar'
-import {defaultDesktopCalendarAppearance, type DesktopCalendarAppearance, type DesktopCalendarSnapshot, type DesktopCalendarAPI} from './types'
+import {defaultDesktopCalendarAppearance, desktopCalendarCampuses, type DesktopCalendarAppearance,
+    type DesktopCalendarSnapshot, type DesktopCalendarAPI, readCampus} from './types'
 import type {Result} from '../vendor/shared/accounts'
 import type {Todo, TodoInput} from '../vendor/shared/todos'
 import {calendarReminderOptions, type CalendarReminderMinutes} from '../vendor/shared/calendar-reminders'
@@ -134,6 +135,7 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
     const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
     const accountKey = snapshot?.accountKey
     const locked = snapshot?.settings.locked ?? false
+    const weather = snapshot?.weather ?? null
     const canEdit = !!accountKey && !locked && !!snapshot?.settings.visible && !busy
     const appearance = appearanceDraft ?? snapshot?.settings.appearance ?? defaultDesktopCalendarAppearance()
 
@@ -378,6 +380,7 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
     }
 
     const title = `${date.slice(0, 4)} 年 ${Number(date.slice(5, 7))} 月`
+    const weatherTitle = weather ? [weather.description, ...weather.warnings].filter(item => item !== '').join(' · ') : ''
     const errorMessage = error && <p className="desktop-calendar-error" role="alert">{error}</p>
 
     return <section className={`desktop-calendar ${locked ? 'is-locked' : ''}`} aria-label="FduNav 桌面日历"
@@ -398,16 +401,24 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
                     }}><Icon name="settings"/></button>}
                 <Icon name="calendar"/><strong>FduNav</strong><span>桌面日历</span>
             </div>
-            <div className="desktop-calendar-window-actions">
-                {locked ? <span className="desktop-calendar-lock-label">已锁定 · 从托盘解锁</span> : <>
-                    <button type="button" className="desktop-calendar-button" disabled={!snapshot}
-                        onClick={() => void api.setLocked(true).then(result => result.ok ? refresh() : setError(result.error))
-                            .catch(() => setError('无法锁定桌面日历。'))}><Icon name="pin"/>锁定</button>
-                    <button type="button" className="desktop-calendar-icon" title="隐藏桌面日历" aria-label="隐藏桌面日历"
-                        onClick={() => void api.hide().then(result => {
-                            if (!result.ok) setError(result.error)
-                        }).catch(() => setError('无法隐藏桌面日历。'))}><Icon name="minimize"/></button>
-                </>}
+            <div className="desktop-calendar-header-side">
+                {weather && <span className="desktop-calendar-weather" title={weatherTitle}>
+                    <strong>{weather.campusName.replace('校区', '')}</strong><span>{weather.condition}</span>
+                    <span>{weather.low}~{weather.high}°</span>
+                    {weather.warnings.length > 0 && <i className="desktop-calendar-weather-warning"
+                        title={weather.warnings.join('、')}/>}
+                </span>}
+                <div className="desktop-calendar-window-actions">
+                    {locked ? <span className="desktop-calendar-lock-label">已锁定 · 从托盘解锁</span> : <>
+                        <button type="button" className="desktop-calendar-button" disabled={!snapshot}
+                            onClick={() => void api.setLocked(true).then(result => result.ok ? refresh() : setError(result.error))
+                                .catch(() => setError('无法锁定桌面日历。'))}><Icon name="pin"/>锁定</button>
+                        <button type="button" className="desktop-calendar-icon" title="隐藏桌面日历" aria-label="隐藏桌面日历"
+                            onClick={() => void api.hide().then(result => {
+                                if (!result.ok) setError(result.error)
+                            }).catch(() => setError('无法隐藏桌面日历。'))}><Icon name="minimize"/></button>
+                    </>}
+                </div>
             </div>
         </header>
         {!locked && appearanceDraft && <div className="desktop-calendar-appearance-panel" role="dialog"
@@ -450,6 +461,21 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
                 </label>
                 <span className="desktop-calendar-panel-hint">拖动标题栏移动窗口，拖动窗口边缘调整大小，位置与尺寸会自动保存。</span>
             </div>}
+            <div className="desktop-calendar-panel-section">
+                <span className="desktop-calendar-panel-heading">天气</span>
+                <label className="desktop-calendar-appearance-label" htmlFor="desktop-calendar-campus">
+                    <span>显示校区</span>
+                </label>
+                <select id="desktop-calendar-campus" className="desktop-calendar-select" disabled={busy}
+                    value={appearanceDraft.weatherCampus}
+                    onChange={event => {
+                        const campus = readCampus(event.target.value)
+                        if (campus) setAppearanceDraft({...appearanceDraft, weatherCampus: campus})
+                    }}>
+                    {desktopCalendarCampuses.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </select>
+                <span className="desktop-calendar-panel-hint">标题栏显示所选校区的当日天气。</span>
+            </div>
             {appearanceNotice && <p className={`desktop-calendar-appearance-notice is-${appearanceNotice.tone}`}
                 role={appearanceNotice.tone === 'error' ? 'alert' : 'status'}>{appearanceNotice.text}</p>}
             <div className="desktop-calendar-appearance-actions">

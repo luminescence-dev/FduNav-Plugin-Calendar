@@ -3,6 +3,63 @@ import {type CalendarEvent, type CalendarEventInput, validateCalendarEvent} from
 import type {CalendarReminderMinutes} from '../vendor/shared/calendar-reminders'
 import type {Todo, TodoInput} from '../vendor/shared/todos'
 
+export type DesktopCalendarCampusId = 'handan' | 'jiangwan' | 'zhangjiang' | 'fenglin'
+
+export const desktopCalendarCampuses: readonly {id: DesktopCalendarCampusId; name: string}[] = [
+    {id: 'handan', name: '邯郸校区'},
+    {id: 'jiangwan', name: '江湾校区'},
+    {id: 'zhangjiang', name: '张江校区'},
+    {id: 'fenglin', name: '枫林校区'}
+]
+
+export interface DesktopCalendarWeather {
+    campusId: DesktopCalendarCampusId
+    campusName: string
+    condition: string
+    low: number
+    high: number
+    description: string
+    warnings: string[]
+}
+
+export function readCampus(value: unknown): DesktopCalendarCampusId | null {
+    if (typeof value !== 'string') return null
+    const campus = desktopCalendarCampuses.find(item => item.id === value)
+    return campus ? campus.id : null
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
+}
+
+function asText(value: unknown, limit: number): string {
+    return typeof value === 'string' ? value.trim().slice(0, limit) : ''
+}
+
+export function readWeather(value: unknown, campusId: DesktopCalendarCampusId): DesktopCalendarWeather | null {
+    const forecast = asRecord(value)
+    const campuses = Array.isArray(forecast?.campuses) ? forecast.campuses.map(asRecord) : []
+    const campus = campuses.find(item => item?.id === campusId) ?? null
+    const days = campus && Array.isArray(campus.days) ? campus.days.map(asRecord) : []
+    const day = days.find(item => item !== null) ?? null
+    if (!campus || !day) return null
+    const condition = asText(day.condition, 40)
+    const low = typeof day.low === 'number' && Number.isFinite(day.low) ? Math.round(day.low) : null
+    const high = typeof day.high === 'number' && Number.isFinite(day.high) ? Math.round(day.high) : null
+    if (!condition || low === null || high === null || high < low) return null
+    const warnings = Array.isArray(day.warnings)
+        ? day.warnings.filter((item): item is string => typeof item === 'string' && !!item.trim()).slice(0, 4) : []
+    return {
+        campusId,
+        campusName: asText(campus.name, 20) || desktopCalendarCampuses.find(item => item.id === campusId)?.name || '邯郸校区',
+        condition,
+        low,
+        high,
+        description: asText(day.description, 200),
+        warnings
+    }
+}
+
 export interface DesktopCalendarBounds {
     x: number
     y: number
@@ -13,6 +70,7 @@ export interface DesktopCalendarBounds {
 export interface DesktopCalendarAppearance {
     backgroundColor: string | null
     opacity: number
+    weatherCampus: DesktopCalendarCampusId
 }
 
 export interface DesktopCalendarSettings {
@@ -32,6 +90,7 @@ export interface DesktopCalendarSnapshot {
     todoReminder: CalendarReminderMinutes
     calendarReminder: CalendarReminderMinutes
     llmEnabled: boolean
+    weather: DesktopCalendarWeather | null
 }
 
 export interface DesktopCalendarAPI {
@@ -54,7 +113,8 @@ export interface DesktopCalendarAPI {
     onChanged(callback: () => void): () => void
 }
 
-export const defaultDesktopCalendarAppearance = (): DesktopCalendarAppearance => ({backgroundColor: null, opacity: 85})
+export const defaultDesktopCalendarAppearance = (): DesktopCalendarAppearance =>
+    ({backgroundColor: null, opacity: 85, weatherCampus: 'handan'})
 
 export const defaultDesktopCalendarSettings = (): DesktopCalendarSettings => ({
     visible: false, locked: false, alwaysOnTop: false, bounds: null, appearance: defaultDesktopCalendarAppearance()
@@ -69,7 +129,8 @@ export function validateDesktopCalendarAppearance(value: unknown): Result<Deskto
     if (typeof data.opacity !== 'number' || !Number.isSafeInteger(data.opacity) || data.opacity < 0 || data.opacity > 100) {
         return {ok: false, error: '透明度须为 0–100 的整数。'}
     }
-    return {ok: true, data: {backgroundColor: data.backgroundColor?.toLowerCase() ?? null, opacity: data.opacity}}
+    return {ok: true, data: {backgroundColor: data.backgroundColor?.toLowerCase() ?? null, opacity: data.opacity,
+        weatherCampus: readCampus(data.weatherCampus) ?? 'handan'}}
 }
 
 export function normalizeDesktopCalendarSettings(value: unknown): DesktopCalendarSettings {
