@@ -23,33 +23,41 @@ async function result<T>(action: () => T | Promise<T>): Promise<Result<T>> {
 
 export function createCalendarAPI(ctx: PageContext): DesktopCalendarAPI {
     const widgets = ctx.window.widgets
-    async function settings(current = ctx.ui.state.widget): Promise<DesktopCalendarSettings> {
+    async function settings(current = ctx.ui.state.widget, appearance?: DesktopCalendarAppearance): Promise<DesktopCalendarSettings> {
         const state = current ?? unwrap(await widgets.getState(widgetId))
-        const appearance = validateDesktopCalendarAppearance(unwrap(await ctx.storage.get('appearance')))
-        return {visible: state.visible, locked: state.locked, alwaysOnTop: state.alwaysOnTop, bounds: state.bounds,
-            appearance: appearance.ok ? appearance.data : defaultDesktopCalendarAppearance()}
+        if (!appearance) {
+            const parsed = validateDesktopCalendarAppearance(unwrap(await ctx.storage.get('appearance')))
+            appearance = parsed.ok ? parsed.data : defaultDesktopCalendarAppearance()
+        }
+        return {visible: state.visible, locked: state.locked, alwaysOnTop: state.alwaysOnTop, bounds: state.bounds, appearance}
     }
     async function editable() {
         const state = unwrap(await widgets.getState(widgetId))
         if (!state.visible || state.locked) throw new Error('请先显示并解锁桌面日历。')
     }
     const changed = async (operation: Promise<Result<WidgetState>>) => settings(unwrap(await operation))
+    async function checkAccount(key: string) {
+        if (!key || accountKey(unwrap(await ctx.host.accounts.getState())) !== key)
+            throw new Error('登录账号已变化，请刷新桌面日历。')
+    }
     async function check(key: string) {
         await editable()
-        if (accountKey(unwrap(await ctx.host.accounts.getState())) !== key)
-            throw new Error('登录账号已变化，请刷新桌面日历。')
+        await checkAccount(key)
     }
     async function writeAppearance(appearance: DesktopCalendarAppearance): Promise<DesktopCalendarAppearance> {
         const value = unwrap(validateDesktopCalendarAppearance(appearance))
         unwrap(await ctx.storage.set('appearance', value))
         const saved = validateDesktopCalendarAppearance(unwrap(await ctx.storage.get('appearance')))
-        if (!saved.ok || saved.data.opacity !== value.opacity || saved.data.backgroundColor !== value.backgroundColor)
+        if (!saved.ok || saved.data.opacity !== value.opacity || saved.data.backgroundColor !== value.backgroundColor ||
+            saved.data.weatherCampus !== value.weatherCampus)
             throw new Error('外观已提交但未能读回，插件存储可能不可用。')
-        return value
+        return saved.data
     }
     const edit = <T>(key: string, action: () => Promise<Result<T>>) => result(async () => {
         await check(key)
-        return unwrap(await action())
+        const data = unwrap(await action())
+        await checkAccount(key)
+        return data
     })
     return {
         widget: true,
@@ -63,8 +71,8 @@ export function createCalendarAPI(ctx: PageContext): DesktopCalendarAPI {
         }),
         setAppearance: appearance => result(async () => {
             await editable()
-            await writeAppearance(appearance)
-            return settings()
+            const saved = await writeAppearance(appearance)
+            return settings(ctx.ui.state.widget, saved)
         }),
         snapshot: () => result(async () => {
             const account = unwrap(await ctx.host.accounts.getState())
@@ -108,19 +116,21 @@ export function createCalendarAPI(ctx: PageContext): DesktopCalendarAPI {
             await check(key)
             const parsed: unknown = JSON.parse(unwrap(response).trim().replace(/^\x60\x60\x60(?:json)?\s*/i, '').replace(/\s*\x60\x60\x60$/, ''))
             if (Array.isArray(parsed) && !parsed.length) throw new Error('没有提取到可添加的日程。')
-            return calendarDrafts(parsed, unwrap(await ctx.host.notificationSettings.get()).calendarDefaultReminder)
+            const reminders = unwrap(await ctx.host.notificationSettings.get())
+            await check(key)
+            return calendarDrafts(parsed, reminders.calendarDefaultReminder)
         }),
         addEvents: (key, events) => edit(key, async () => {
             const drafts = calendarDrafts(events, unwrap(await ctx.host.notificationSettings.get()).calendarDefaultReminder)
             await check(key)
             return ctx.host.calendar.saveMany(drafts)
         }),
-        onChanged: callback => {
+        onChanged: (callback, accountChanged = callback) => {
             const cleanups = [
                 ctx.events.on('host:view.changed', callback),
                 ctx.events.on('host:widgets.changed', callback),
                 ctx.events.on('host:agenda.changed', callback),
-                ctx.events.on('host:account.changed', callback),
+                ctx.events.on('host:account.changed', accountChanged),
                 ctx.events.on('host:theme.changed', callback)
             ]
             return () => {

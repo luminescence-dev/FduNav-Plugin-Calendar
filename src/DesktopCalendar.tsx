@@ -126,6 +126,7 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
     const [completedVisible, setCompletedVisible] = useState(false)
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
+    const [readError, setReadError] = useState('')
     const [todoDraft, setTodoDraft] = useState<TodoInput | null>(null)
     const [eventDraft, setEventDraft] = useState<CalendarEventInput | null>(null)
     const [confirmEventRemove, setConfirmEventRemove] = useState(false)
@@ -141,6 +142,8 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
     const [appearanceNotice, setAppearanceNotice] = useState<{tone: 'success' | 'error'; text: string} | null>(null)
     const pending = useRef(false)
     const revision = useRef(0)
+    const fetching = useRef(false)
+    const refreshAgain = useRef(false)
     const mounted = useRef(true)
     const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
     const accountKey = snapshot?.accountKey
@@ -149,26 +152,46 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
     const canEdit = !!accountKey && !locked && !!snapshot?.settings.visible && !busy
     const appearance = appearanceDraft ?? snapshot?.settings.appearance ?? defaultDesktopCalendarAppearance()
 
-    const refresh = useCallback(async () => {
+    const refresh = useCallback(async function refresh() {
+        if (fetching.current) {
+            refreshAgain.current = true
+            return
+        }
+        fetching.current = true
         const id = ++revision.current
         try {
             const result = await api.snapshot()
             if (id !== revision.current || !mounted.current) return
             if (result.ok) {
+                setReadError('')
                 setSnapshot(result.data)
                 applyTheme(result.data.theme)
                 setToday(localToday())
-            } else setError(result.error)
+            } else setReadError(result.error)
         } catch {
-            if (id === revision.current && mounted.current) setError('无法读取桌面日历。')
+            if (id === revision.current && mounted.current) setReadError('无法读取桌面日历。')
+        } finally {
+            fetching.current = false
+            if (mounted.current && refreshAgain.current) {
+                refreshAgain.current = false
+                void refresh()
+            }
         }
     }, [api])
 
     useEffect(() => {
         mounted.current = true
-        const unsubscribe = api.onChanged(() => { void refresh() })
+        const unsubscribe = api.onChanged(() => { void refresh() }, () => {
+            revision.current++
+            setSnapshot(null)
+            setReadError('')
+            setError('')
+            void refresh()
+        })
         void refresh()
-        const timer = window.setInterval(() => void refresh(), 5000)
+        const timer = window.setInterval(() => {
+            if (!document.hidden && !fetching.current) void refresh()
+        }, 5000)
         return () => {
             mounted.current = false
             revision.current++
@@ -234,23 +257,13 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
         // 先落到界面再落盘：即使持久化失败，用户也能立刻看到所选外观。
         setSnapshot(current => current && {...current, settings: {...current.settings, appearance: draft}})
         setAppearanceNotice({tone: 'success', text: '正在保存…'})
-        let settled = false
-        const watchdog = setTimeout(() => {
-            if (settled || !mounted.current) return
-            settled = true
-            pending.current = false
-            setBusy(false)
-            if (previous) setSnapshot(current => current && {...current, settings: {...current.settings, appearance: previous}})
-            setAppearanceNotice({tone: 'error', text: '保存超时：宿主没有响应，请重新打开桌面日历后再试。'})
-        }, 12_000)
+        clearTimeout(noticeTimer.current)
         try {
-            const result = await api.setAppearance(draft)
-            if (!mounted.current || settled) return
-            settled = true
+            const result = await withTimeout(api.setAppearance(draft), 12_000, '保存超时：宿主没有响应，请重新打开桌面日历后再试。')
+            if (!mounted.current) return
             if (result.ok) {
                 setSnapshot(current => current && {...current, settings: result.data})
                 setAppearanceNotice({tone: 'success', text: '已保存'})
-                clearTimeout(noticeTimer.current)
                 noticeTimer.current = setTimeout(() => {
                     if (mounted.current) {
                         setAppearanceDraft(null)
@@ -263,15 +276,13 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
                 setAppearanceNotice({tone: 'error', text: result.error})
             }
         } catch (cause) {
-            if (mounted.current && !settled) {
-                settled = true
+            if (mounted.current) {
                 if (previous) setSnapshot(current => current && {...current, settings: {...current.settings, appearance: previous}})
                 setAppearanceNotice({
                     tone: 'error', text: cause instanceof Error ? cause.message : '保存失败，请重试。'
                 })
             }
         } finally {
-            clearTimeout(watchdog)
             pending.current = false
             if (mounted.current) setBusy(false)
         }
@@ -401,7 +412,7 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
 
     const title = `${date.slice(0, 4)} 年 ${Number(date.slice(5, 7))} 月`
     const weatherTitle = weather ? [weather.description, ...weather.warnings].filter(item => item !== '').join(' · ') : ''
-    const errorMessage = error && <p className="desktop-calendar-error" role="alert">{error}</p>
+    const errorMessage = (error || readError) && <p className="desktop-calendar-error" role="alert">{error || readError}</p>
 
     return <section className={`desktop-calendar ${locked ? 'is-locked' : ''}`} aria-label="FduNav 桌面日历"
                     style={appearanceStyle(appearance)}>
@@ -410,12 +421,10 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
                 {!locked && <button type="button" className="desktop-calendar-icon desktop-calendar-appearance-trigger"
                     title="设置" aria-label="设置" aria-expanded={!!appearanceDraft}
                     disabled={!snapshot} onClick={() => {
+                        if (pending.current) return
                         setError('')
                         setAppearanceNotice(null)
                         clearTimeout(noticeTimer.current)
-                        // 打开面板即重置卡死的忙碌状态，避免上一次悬挂的请求让保存永远无效。
-                        pending.current = false
-                        setBusy(false)
                         setAppearanceDraft(current => current ? null : {...snapshot!.settings.appearance})
                         setTopmost(current => current === null ? snapshot!.settings.alwaysOnTop : null)
                     }}><Icon name="settings"/></button>}
@@ -611,7 +620,7 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
                     <span>{locked ? '只读模式' : '双击日期新建日程'}</span></div>
             </main>
         </div>
-        {error && !todoDraft && !eventDraft && !assistantOpen && !locked && errorMessage}
+        {!todoDraft && !eventDraft && !assistantOpen && !locked && errorMessage}
         {!locked && todoDraft && accountKey && <TodoDialog draft={todoDraft} busy={busy} error={error} onChange={setTodoDraft}
             onClose={() => setTodoDraft(null)} onSave={() => void run(() => api.saveTodo(accountKey, todoDraft), () => setTodoDraft(null))}
             onRemove={todoDraft.id ? () => {

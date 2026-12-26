@@ -110,7 +110,7 @@ export interface DesktopCalendarAPI {
     removeEvent(accountKey: string, id: string): Promise<Result<null>>
     summarize(accountKey: string, text: string, preferredDate: string): Promise<Result<CalendarEventInput[]>>
     addEvents(accountKey: string, events: CalendarEventInput[]): Promise<Result<CalendarEvent[]>>
-    onChanged(callback: () => void): () => void
+    onChanged(callback: () => void, accountChanged?: () => void): () => void
 }
 
 export const defaultDesktopCalendarAppearance = (): DesktopCalendarAppearance =>
